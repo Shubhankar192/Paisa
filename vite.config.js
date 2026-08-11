@@ -1,3 +1,4 @@
+import { fileURLToPath, URL } from "node:url";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
@@ -7,4 +8,12 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   base: process.env.VERCEL ? "/" : "/Paisa/",
   plugins: [react()],
+  build: {
+    rollupOptions: {
+      input: {
+        main: fileURLToPath(new URL("./index.html", import.meta.url)),
+        levelup: fileURLToPath(new URL("./levelup/index.html", import.meta.url)),
+      },
+    },
+  },
 });

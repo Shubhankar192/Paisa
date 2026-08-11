@@ -6,6 +6,14 @@ Until you add Supabase keys, the app runs in **local-only mode** (data stays in 
 
 ---
 
+## 🚀 Bonus: Level-Up 30 — the 30-Day Challenge Tracker
+
+This repo also ships a second, fully standalone page at **`/levelup/`** (e.g. `https://<user>.github.io/Paisa/levelup/`): a game-style tracker for the 30-Day Level-Up Challenge — 100 points a day across Wakeup / Workout / Work / Personal / Sleep, with weekly rebalancing, levels, streaks, and a copy-to-clipboard weekly score to share with friends.
+
+It needs **no accounts, no database, no setup**: every player just opens the page in their own browser and all data is stored locally (localStorage), with export/import backup buttons. Source lives in `src/levelup/`.
+
+---
+
 ## Setup: accounts + cloud sync (~10 minutes, one time)
 
 ### 1. Create a Supabase project
