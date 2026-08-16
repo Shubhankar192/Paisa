@@ -785,6 +785,62 @@ textarea.txt{resize:vertical;font-family:var(--mono);font-size:12px;line-height:
 }
 
 /* ---------------------------------------------------------------
+   PIN LOCK — modal, lock panel, pill badge
+   --------------------------------------------------------------- */
+.veil{
+  position:fixed;inset:0;z-index:170;display:grid;place-items:center;padding:20px;
+  background:rgba(4,7,14,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  animation:veil-in .25s ease both;
+}
+@keyframes veil-in{from{opacity:0}to{opacity:1}}
+.modal{
+  width:min(370px,100%);background:var(--panel-2);border:1px solid var(--glass-brd2);border-radius:22px;
+  padding:28px 26px 24px;text-align:center;
+  box-shadow:0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  animation:modal-pop .45s var(--spring) both;
+}
+@keyframes modal-pop{from{opacity:0;transform:scale(.8) translateY(26px)}to{opacity:1;transform:none}}
+.modal.shake{animation:mshake .5s ease}
+@keyframes mshake{
+  0%,100%{transform:translateX(0)}
+  12%{transform:translateX(-12px)}28%{transform:translateX(10px)}
+  44%{transform:translateX(-8px)}60%{transform:translateX(6px)}
+  76%{transform:translateX(-4px)}90%{transform:translateX(2px)}
+}
+.lock-ico{
+  width:60px;height:60px;margin:0 auto 14px;border-radius:19px;display:grid;place-items:center;font-size:27px;
+  background:rgba(245,196,69,.1);border:1px solid rgba(245,196,69,.35);
+  box-shadow:0 0 24px rgba(245,196,69,.18);
+  animation:float-y 3s ease-in-out infinite;
+}
+.lock-ico.open{animation:lock-open .6s var(--spring) both}
+@keyframes lock-open{0%{transform:scale(1) rotate(0)}40%{transform:scale(1.25) rotate(-10deg)}100%{transform:scale(1) rotate(0)}}
+.modal h3{font-family:var(--disp);font-size:16px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin:0 0 6px}
+.modal .m-sub{font-size:13px;color:var(--ink-mid);margin:0 0 16px;line-height:1.5}
+.pin{
+  width:100%;text-align:center;font-family:var(--mono);font-size:21px;font-weight:700;letter-spacing:.35em;
+  background:rgba(7,11,20,.6);border:1px solid var(--line);border-radius:13px;padding:12px 10px 12px 14px;
+  color:var(--ink);margin-bottom:9px;
+  transition:border-color .25s, box-shadow .25s;
+}
+.pin::placeholder{letter-spacing:.12em;font-size:13px;font-weight:500;color:var(--ink-dim)}
+.pin:focus{border-color:rgba(245,196,69,.55);outline:none;box-shadow:0 0 0 3px rgba(245,196,69,.12)}
+.m-err{color:var(--bad);font-size:12.5px;font-weight:600;min-height:19px;margin:4px 0 0}
+.m-btns{display:flex;gap:9px;margin-top:14px;justify-content:center;flex-wrap:wrap}
+.pill-lock{font-size:10px;margin-left:6px;display:inline-block;animation:lock-wiggle 2.6s ease-in-out infinite}
+@keyframes lock-wiggle{0%,86%,100%{transform:rotate(0)}90%{transform:rotate(-12deg)}94%{transform:rotate(10deg)}98%{transform:rotate(-5deg)}}
+.lockpanel{text-align:center;padding:34px 12px 30px}
+.lockpanel .big{font-size:46px;display:block;margin-bottom:12px;animation:float-y 3s ease-in-out infinite;
+  filter:drop-shadow(0 0 18px rgba(245,196,69,.35))}
+.lockpanel p{color:var(--ink-mid);font-size:14px;margin:0 0 16px;line-height:1.6}
+.lockrow{display:flex;align-items:center;gap:11px;padding:12px 0;border-top:1px solid var(--line-soft);flex-wrap:wrap}
+.lockrow:first-of-type{border-top:none;padding-top:0}
+.lockrow .ln{font-family:var(--disp);font-weight:800;font-size:13px;letter-spacing:.13em;text-transform:uppercase;min-width:90px}
+.lockrow .lstat{font-size:12px;color:var(--ink-dim);margin-right:auto}
+.lockrow .lstat.on{color:var(--gold)}
+
+/* ---------------------------------------------------------------
    MOBILE — bottom dock nav, tighter paddings
    --------------------------------------------------------------- */
 @media(max-width:640px){
@@ -928,6 +984,29 @@ const freshState = () => ({
   entries:{a:{}, b:{}}
 });
 const weightsFor = (st,w) => ({...BASE_W, ...(st.weights[w]||{})});
+
+/* ============================================================
+   PIN locks — per-player, per-device. Only a salted PBKDF2 hash
+   is ever stored; the PIN itself never touches disk. Unlocks live
+   in sessionStorage, so closing the tab locks everyone again.
+   NOTE: this is an honour lock for a friendly competition — the
+   data itself is still client-side, it does not pretend to be
+   server-grade security.
+   ============================================================ */
+const AUTHKEY='project100:auth', UNLOCKKEY='project100:unlocked';
+const canCrypto = typeof crypto!=='undefined' && !!crypto.subtle && !!crypto.getRandomValues;
+const toHex = b => Array.from(b).map(x=>x.toString(16).padStart(2,'0')).join('');
+const fromHex = h => new Uint8Array((h.match(/../g)||[]).map(x=>parseInt(x,16)));
+async function hashPin(pin, saltHex, iter){
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    {name:'PBKDF2', salt:fromHex(saltHex), iterations:iter, hash:'SHA-256'}, key, 256);
+  return toHex(new Uint8Array(bits));
+}
+const loadAuth = () => { try{ return JSON.parse(localStorage.getItem(AUTHKEY))||{}; }catch(e){ return {}; } };
+const persistAuth = a => { try{ localStorage.setItem(AUTHKEY, JSON.stringify(a)); }catch(e){} };
+const loadUnlocked = () => { try{ return JSON.parse(sessionStorage.getItem(UNLOCKKEY))||{}; }catch(e){ return {}; } };
+const persistUnlocked = u => { try{ sessionStorage.setItem(UNLOCKKEY, JSON.stringify(u)); }catch(e){} };
 
 /* ============================================================
    Week maths
@@ -1164,6 +1243,79 @@ function Card({title, note, children, style, delay}){
 }
 
 /* ============================================================
+   PIN modal — unlock / set / change / remove
+   ============================================================ */
+function PinModal({mode, name, verify, save, onDone, onClose}){
+  const [cur,setCur] = useState('');
+  const [nw,setNw]   = useState('');
+  const [cf,setCf]   = useState('');
+  const [err,setErr] = useState('');
+  const [shake,setShake] = useState(0);
+  const [busy,setBusy]   = useState(false);
+  const [opened,setOpened] = useState(false);
+  const firstRef = useRef(null);
+  useEffect(()=>{ firstRef.current && firstRef.current.focus(); },[shake]);
+  useEffect(()=>{
+    const onKey = e => { if(e.key==='Escape') onClose(); };
+    addEventListener('keydown', onKey);
+    return ()=>removeEventListener('keydown', onKey);
+  },[onClose]);
+
+  const needCur = mode==='unlock' || mode==='change' || mode==='remove';
+  const needNew = mode==='set'    || mode==='change';
+  const TITLES = {
+    unlock:['Unlock '+name,  'Enter the PIN to log as '+name+'.', 'Unlock'],
+    set:   ['Lock '+name,    'Pick a PIN (4+ characters). Only its fingerprint is stored — on this device, never sent anywhere.', 'Set PIN'],
+    change:['Change PIN',    'Enter '+name+"'s current PIN, then the new one.", 'Change'],
+    remove:['Remove PIN',    'Enter '+name+"'s current PIN to take the lock off.", 'Remove'],
+  };
+  const [title, sub, cta] = TITLES[mode];
+
+  const fail = m => { setErr(m); setShake(s=>s+1); setBusy(false); };
+  const submit = async e => {
+    e.preventDefault();
+    if(busy) return;
+    setBusy(true); setErr('');
+    try{
+      if(needCur && !(await verify(cur))) return fail('Wrong PIN. Try again.');
+      if(needNew){
+        if(nw.length < 4) return fail('PIN needs at least 4 characters.');
+        if(nw !== cf)     return fail("Those two don't match.");
+        await save(nw);
+      }
+      if(mode==='remove') await save(null);
+      setOpened(true);
+      setTimeout(onDone, 420);            // let the lock spring open first
+    }catch(ex){ fail('Something went wrong: '+(ex&&ex.message||ex)); }
+  };
+
+  return (
+    <div className="veil" onMouseDown={e=>{ if(e.target===e.currentTarget) onClose(); }}>
+      <form className={'modal'+(shake?' shake':'')} key={shake}
+            onSubmit={submit} role="dialog" aria-modal="true" aria-label={title}>
+        <div className={'lock-ico'+(opened?' open':'')} aria-hidden="true">{opened?'🔓':'🔒'}</div>
+        <h3>{title}</h3>
+        <p className="m-sub">{sub}</p>
+        {needCur &&
+          <input ref={firstRef} className="pin" type="password" autoComplete="current-password"
+                 placeholder={mode==='unlock'?'PIN':'Current PIN'} value={cur} onChange={e=>{setCur(e.target.value);setErr('');}}/>}
+        {needNew && <>
+          <input ref={needCur?null:firstRef} className="pin" type="password" autoComplete="new-password"
+                 placeholder="New PIN" value={nw} onChange={e=>{setNw(e.target.value);setErr('');}}/>
+          <input className="pin" type="password" autoComplete="new-password"
+                 placeholder="New PIN again" value={cf} onChange={e=>{setCf(e.target.value);setErr('');}}/>
+        </>}
+        <div className="m-err" role="alert">{err}</div>
+        <div className="m-btns">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="btn gold" disabled={busy}>{busy?'Checking…':cta}</button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* ============================================================
    Log form
    ============================================================ */
 function LogForm({entry, weights, tone, onChange}){
@@ -1311,7 +1463,7 @@ function Court({names, sA, sB, weights}){
 /* ============================================================
    Views
    ============================================================ */
-function DayView({st, me, cursor, setCursor, update}){
+function DayView({st, me, cursor, setCursor, update, lockedMe, requestUnlock}){
   const wk = weekOf(cursor, st.start);
   const W  = weightsFor(st, wk);
   const eA = st.entries.a[cursor], eB = st.entries.b[cursor];
@@ -1357,8 +1509,14 @@ function DayView({st, me, cursor, setCursor, update}){
       <div className="grid2">
         <Card title={`${st.names[me]} — log the day`} delay={90}
               note={<span>Week {wk} weights<br/>Scores save as you type</span>}>
-          <LogForm entry={me==='a'?eA:eB} weights={W} tone={me==='a'?'pa':'pb'}
-                   onChange={change} />
+          {lockedMe
+            ? <div className="lockpanel">
+                <span className="big" aria-hidden="true">🔒</span>
+                <p><b>{st.names[me]}</b>'s scorecard is PIN-locked.<br/>Only they can put points on this board.</p>
+                <button className="btn gold" onClick={requestUnlock}>Unlock to log</button>
+              </div>
+            : <LogForm entry={me==='a'?eA:eB} weights={W} tone={me==='a'?'pa':'pb'}
+                       onChange={change} />}
         </Card>
 
         <div>
@@ -1686,7 +1844,7 @@ function ChallengeView({st}){
   );
 }
 
-function SetupView({st, setSt, me, reload}){
+function SetupView({st, setSt, me, reload, auth, isLocked, openLock}){
   const [io, setIo] = useState('');
   const [msg, setMsg] = useState('');
 
@@ -1739,13 +1897,15 @@ function SetupView({st, setSt, me, reload}){
       <div className="grid2">
         <Card title="The two of you" delay={60}>
           <div className="field">
-            <span className="eyebrow" style={{color:'var(--pa)'}}>Player A</span>
-            <input className="txt" value={st.names.a} maxLength="18"
+            <span className="eyebrow" style={{color:'var(--pa)'}}>Player A {isLocked('a') && '🔒'}</span>
+            <input className="txt" value={st.names.a} maxLength="18" disabled={isLocked('a')}
+                   title={isLocked('a') ? 'Unlock this player to rename them' : undefined}
                    onChange={e=>setSt(s=>({...s,names:{...s.names,a:e.target.value}}))}/>
           </div>
           <div className="field">
-            <span className="eyebrow" style={{color:'var(--pb)'}}>Player B</span>
-            <input className="txt" value={st.names.b} maxLength="18"
+            <span className="eyebrow" style={{color:'var(--pb)'}}>Player B {isLocked('b') && '🔒'}</span>
+            <input className="txt" value={st.names.b} maxLength="18" disabled={isLocked('b')}
+                   title={isLocked('b') ? 'Unlock this player to rename them' : undefined}
                    onChange={e=>setSt(s=>({...s,names:{...s.names,b:e.target.value}}))}/>
           </div>
           <div className="field">
@@ -1775,7 +1935,35 @@ function SetupView({st, setSt, me, reload}){
         </Card>
       </div>
 
-      <Card title="Start over" delay={180}>
+      <Card title="Player locks" delay={150}
+            note={<span>PINs live on this device only<br/>Closing the tab locks everyone again</span>}>
+        {!canCrypto
+          ? <p style={{margin:0,fontSize:13.5,color:'var(--ink-mid)'}}>
+              PIN locks need a secure context (https or localhost) — open the app over https to use them.
+            </p>
+          : <>
+              <p style={{marginTop:0,fontSize:13.5,color:'var(--ink-mid)'}}>
+                Lock a scorecard so only its owner can log points on this device. Fair warning for the honest:
+                this is a friendly-competition lock, not bank security — the data itself still lives in this browser.
+              </p>
+              {['a','b'].map(p=>(
+                <div className="lockrow" key={p}>
+                  <span className={'ln '+(p==='a'?'a-tx':'b-tx')}>{st.names[p]}</span>
+                  <span className={'lstat'+(auth[p]?' on':'')}>
+                    {auth[p] ? (isLocked(p) ? '🔒 Locked' : '🔓 PIN set — unlocked here') : 'No PIN'}
+                  </span>
+                  {!auth[p] && <button className="btn gold" onClick={()=>openLock(p,'set')}>Set PIN</button>}
+                  {auth[p] && isLocked(p) && <button className="btn" onClick={()=>openLock(p,'unlock')}>Unlock</button>}
+                  {auth[p] && !isLocked(p) && <>
+                    <button className="btn" onClick={()=>openLock(p,'change')}>Change PIN</button>
+                    <button className="btn danger" onClick={()=>openLock(p,'remove')}>Remove</button>
+                  </>}
+                </div>
+              ))}
+            </>}
+      </Card>
+
+      <Card title="Start over" delay={210}>
         <p style={{marginTop:0,fontSize:13.5,color:'var(--ink-mid)'}}>
           Wipes every logged day for both players. Download the CSV first if you want to keep the record.
         </p>
@@ -1807,6 +1995,43 @@ function App(){
   const tabRefs = useRef({});
   const tabsRef = useRef(null);
   const [ink, setInk] = useState({left:0,width:0});
+  const [auth, setAuth] = useState(loadAuth);
+  const [unlocked, setUnlocked] = useState(loadUnlocked);
+  const [lockModal, setLockModal] = useState(null);   // {mode, p, after}
+
+  const isLocked = p => !!auth[p] && !unlocked[p];
+  const verifyFor = p => async pin => {
+    const rec = auth[p]; if(!rec) return true;
+    const h = await hashPin(pin, rec.salt, rec.iter||120000);
+    return h === rec.hash;
+  };
+  const saveFor = p => async newPin => {
+    if(newPin == null){
+      const a = {...auth}; delete a[p];
+      setAuth(a); persistAuth(a);
+      const u = {...unlocked}; delete u[p];
+      setUnlocked(u); persistUnlocked(u);
+      return;
+    }
+    const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+    const iter = 120000;
+    const rec = {salt, iter, hash: await hashPin(newPin, salt, iter)};
+    const a = {...auth, [p]:rec};
+    setAuth(a); persistAuth(a);
+    const u = {...unlocked, [p]:true};                // setting your own PIN leaves you unlocked
+    setUnlocked(u); persistUnlocked(u);
+  };
+  const openLock = (p, mode, after) => setLockModal({p, mode, after});
+  const finishLock = () => {
+    const m = lockModal; if(!m) return;
+    if(m.mode==='unlock'){
+      const u = {...unlocked, [m.p]:true};
+      setUnlocked(u); persistUnlocked(u);
+    }
+    setLockModal(null);
+    if(m.after) m.after();
+    boom({count: m.mode==='unlock' ? 70 : 50});
+  };
 
   useEffect(()=>{ (async()=>{
     const s = await store.get(KEY, true);
@@ -1835,7 +2060,13 @@ function App(){
     return ()=>removeEventListener('resize', measure);
   },[tab, st]);
 
-  const pickMe = p => { setMe(p); store.set(ME, p, false); };
+  const pickMe = p => {
+    if(p!==me && isLocked(p)){
+      openLock(p, 'unlock', ()=>{ setMe(p); store.set(ME, p, false); });
+      return;
+    }
+    setMe(p); store.set(ME, p, false);
+  };
   const goTab = k => { setTab(k); window.scrollTo({top:0, behavior: REDUCED ? 'auto' : 'smooth'}); };
   const update = useCallback((player, date, entry)=>{
     setSt(s=>({...s, entries:{...s.entries, [player]:{...s.entries[player], [date]:entry}}}));
@@ -1871,8 +2102,12 @@ function App(){
           <div className="who">
             <span className="who-label">Logging as</span>
             <div className="pillbox">
-              <button className={'pill'+(me==='a'?' on-a':'')} onClick={()=>pickMe('a')}>{st.names.a}</button>
-              <button className={'pill'+(me==='b'?' on-b':'')} onClick={()=>pickMe('b')}>{st.names.b}</button>
+              <button className={'pill'+(me==='a'?' on-a':'')} onClick={()=>pickMe('a')}>
+                {st.names.a}{isLocked('a') && <span className="pill-lock" aria-label="locked">🔒</span>}
+              </button>
+              <button className={'pill'+(me==='b'?' on-b':'')} onClick={()=>pickMe('b')}>
+                {st.names.b}{isLocked('b') && <span className="pill-lock" aria-label="locked">🔒</span>}
+              </button>
             </div>
           </div>
         </div>
@@ -1888,11 +2123,17 @@ function App(){
       </header>
 
       <main className="wrap">
-        {tab==='day'  && <DayView key="day" st={st} me={me} cursor={cursor} setCursor={setCursor} update={update}/>}
+        {tab==='day'  && <DayView key="day" st={st} me={me} cursor={cursor} setCursor={setCursor} update={update}
+                                  lockedMe={isLocked(me)} requestUnlock={()=>openLock(me,'unlock')}/>}
         {tab==='week' && <WeekView key="week" st={st} setSt={setSt} me={me}/>}
         {tab==='run'  && <ChallengeView key="run" st={st}/>}
-        {tab==='setup'&& <SetupView key="setup" st={st} setSt={setSt} me={me} reload={setSt}/>}
+        {tab==='setup'&& <SetupView key="setup" st={st} setSt={setSt} me={me} reload={setSt}
+                                    auth={auth} isLocked={isLocked} openLock={openLock}/>}
       </main>
+
+      {lockModal && <PinModal mode={lockModal.mode} name={st.names[lockModal.p]}
+                              verify={verifyFor(lockModal.p)} save={saveFor(lockModal.p)}
+                              onDone={finishLock} onClose={()=>setLockModal(null)}/>}
 
       <div className={'toast'+(saved?' show':'')} role="status">
         <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
